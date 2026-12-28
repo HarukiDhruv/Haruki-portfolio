@@ -6,6 +6,10 @@ import { useMedia } from '../useMedia'
 
 const BadgeScene = lazy(() => import('./IdentityBadgeScene'))
 
+type OrientationAPI = typeof DeviceOrientationEvent & {
+  requestPermission?: () => Promise<'granted' | 'denied'>
+}
+
 class SceneBoundary extends Component<{ children: ReactNode; onFailure: () => void }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
@@ -52,6 +56,19 @@ export default function Hero({ paused }: { paused: boolean }) {
   const [interacted, setInteracted] = useState(false)
   const [flipped, setFlipped] = useState(false)
   const [reset, setReset] = useState(0)
+  const [motionPermission, setMotionPermission] = useState<'idle' | 'prompting' | 'granted' | 'denied'>('idle')
+  const orientation = window.DeviceOrientationEvent as OrientationAPI | undefined
+
+  async function enableTilt() {
+    if (!orientation?.requestPermission) return
+    setMotionPermission('prompting')
+    try {
+      setMotionPermission(await orientation.requestPermission())
+    } catch {
+      setMotionPermission('denied')
+    }
+  }
+
   function flip() {
     setInteracted(true)
     setFlipped(value => !value)
@@ -88,6 +105,11 @@ export default function Hero({ paused }: { paused: boolean }) {
       <div className="shell hero-meta">
         <p className="eyebrow"><span className="desktop-only">Studio Archive / 2026</span><span className="mobile-only">Assam, IN · 2026</span></p>
         <div className="badge-controls">
+          {renderScene && ready && orientation?.requestPermission && motionPermission !== 'granted' && (
+            <button type="button" className="small-button" onClick={enableTilt} disabled={motionPermission === 'prompting'}>
+              {motionPermission === 'denied' ? 'Retry tilt' : 'Enable tilt'}
+            </button>
+          )}
           <button type="button" className="small-button icon-button" aria-label="Reset identity pass" title="Reset identity pass" onClick={() => setReset(value => value + 1)} hidden={!renderScene || !ready}><RotateCcw size={14} aria-hidden="true" /></button>
           <button type="button" className="small-button icon-button" aria-label="Flip ID Card" title="Flip ID card" aria-pressed={flipped} onClick={flip}>
             <FlipHorizontal2 size={15} aria-hidden="true" />

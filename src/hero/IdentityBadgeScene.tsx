@@ -30,6 +30,7 @@ const samples = 30
 const depth = 0.043
 const introDuration = 1.65
 const maxDragTilt = Math.PI / 9
+const maxPhoneTilt = Math.PI / 12
 
 const badgeEvents: typeof events = state => ({
   ...events(state),
@@ -129,6 +130,7 @@ function Rig({ textures, narrow, flipped, reset, intro, active, onFlip, onReady,
   const badge = useRef<RapierRigidBody>(null!)
   const cursor = useRef<RapierRigidBody>(null!)
   const tilt = useRef<Group>(null)
+  const phoneTilt = useRef(0)
   const turn = useRef<Group>(null)
   const introTime = useRef(0)
   const hardware = useRef<Group>(null)
@@ -194,6 +196,32 @@ function Rig({ textures, narrow, flipped, reset, intro, active, onFlip, onReady,
     })
   }, [reset, length, world])
 
+  useEffect(() => {
+    if (!active || !('DeviceOrientationEvent' in window)) return
+    let screenAngle: number | undefined
+    let neutral = 0
+
+    const orient = ({ beta, gamma }: DeviceOrientationEvent) => {
+      if (beta === null || gamma === null || !Number.isFinite(beta) || !Number.isFinite(gamma)) return
+      const angle = MathUtils.euclideanModulo(window.screen.orientation?.angle ?? window.orientation ?? 0, 360)
+      // The horizontal tilt axis changes when the phone rotates into landscape.
+      const lateral = angle === 90 ? beta : angle === 180 ? -gamma : angle === 270 ? -beta : gamma
+      if (screenAngle !== angle) {
+        screenAngle = angle
+        neutral = lateral
+      }
+      const change = MathUtils.euclideanModulo(lateral - neutral + 180, 360) - 180
+      const lean = Math.sign(change) * Math.max(0, Math.abs(change) - 2)
+      phoneTilt.current = MathUtils.clamp(lean / 22, -1, 1) * maxPhoneTilt
+    }
+
+    window.addEventListener('deviceorientation', orient)
+    return () => {
+      window.removeEventListener('deviceorientation', orient)
+      phoneTilt.current = 0
+    }
+  }, [active, reset])
+
   useBeforePhysicsStep(() => {
     if (grab.current && cursor.current) cursor.current.setNextKinematicTranslation(grab.current.target)
     const spin = badge.current?.angvel()
@@ -209,7 +237,7 @@ function Rig({ textures, narrow, flipped, reset, intro, active, onFlip, onReady,
       onReady()
     }
     const step = Math.min(delta, 0.05)
-    tilt.current.rotation.y = MathUtils.damp(tilt.current.rotation.y, grab.current?.tilt ?? 0, 14, step)
+    tilt.current.rotation.y = MathUtils.damp(tilt.current.rotation.y, grab.current?.tilt ?? phoneTilt.current, 14, step)
     if (intro && !reset && !flipped && !grab.current && introTime.current < introDuration) {
       if (introTime.current === 0) badge.current.applyImpulse({ x: 0.32, y: 0, z: 0.03 }, true)
       introTime.current = Math.min(introDuration, introTime.current + step)
