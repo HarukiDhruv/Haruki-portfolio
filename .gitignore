@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.npm-cache/
+.pdf-tools/
+.portfolio-*
+test-results/
+playwright-report/
+Portfolio Images and resume/
+stitch_interactive_editorial_developer_portfolio/
+*.zip
+.pdf-tools*/
