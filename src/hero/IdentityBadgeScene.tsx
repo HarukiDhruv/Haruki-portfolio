@@ -29,6 +29,7 @@ const segmentCount = 3
 const samples = 30
 const depth = 0.043
 const introDuration = 1.65
+const maxDragTilt = Math.PI / 9
 
 const badgeEvents: typeof events = state => ({
   ...events(state),
@@ -127,6 +128,7 @@ function Rig({ textures, narrow, flipped, reset, intro, active, onFlip, onReady,
   const third = useRef<RapierRigidBody>(null!)
   const badge = useRef<RapierRigidBody>(null!)
   const cursor = useRef<RapierRigidBody>(null!)
+  const tilt = useRef<Group>(null)
   const turn = useRef<Group>(null)
   const introTime = useRef(0)
   const hardware = useRef<Group>(null)
@@ -139,7 +141,7 @@ function Rig({ textures, narrow, flipped, reset, intro, active, onFlip, onReady,
   const ribbon = useRibbonGeometry()
   const grab = useRef<{
     id: number; capture: Capture; joint: ReturnType<typeof world.createImpulseJoint>; plane: Plane;
-    target: Vector3; offset: Vector3; down: Vector2; last: number; velocity: Vector3; moved: boolean
+    target: Vector3; offset: Vector3; down: Vector2; last: number; velocity: Vector3; moved: boolean; tilt: number
   } | null>(null)
   const tools = useMemo(() => ({
     curve: new CatmullRomCurve3(Array.from({ length: 5 }, () => new Vector3())),
@@ -201,12 +203,13 @@ function Rig({ textures, narrow, flipped, reset, intro, active, onFlip, onReady,
   })
 
   useFrame((_, delta) => {
-    if (!badge.current || !turn.current || !hardware.current || !third.current) return
+    if (!badge.current || !tilt.current || !turn.current || !hardware.current || !third.current) return
     if (!reported) {
       setReported(true)
       onReady()
     }
     const step = Math.min(delta, 0.05)
+    tilt.current.rotation.y = MathUtils.damp(tilt.current.rotation.y, grab.current?.tilt ?? 0, 14, step)
     if (intro && !reset && !flipped && !grab.current && introTime.current < introDuration) {
       if (introTime.current === 0) badge.current.applyImpulse({ x: 0.32, y: 0, z: 0.03 }, true)
       introTime.current = Math.min(introDuration, introTime.current + step)
@@ -288,7 +291,7 @@ function Rig({ textures, narrow, flipped, reset, intro, active, onFlip, onReady,
     grab.current = {
       id: event.pointerId, capture, joint, plane: new Plane(new Vector3(0, 0, 1), -point.z),
       target: point, offset: worldSlot.sub(point), down: new Vector2(event.clientX, event.clientY),
-      last: performance.now(), velocity: new Vector3(), moved: false,
+      last: performance.now(), velocity: new Vector3(), moved: false, tilt: 0,
     }
     if (hitArea.current) hitArea.current.style.cursor = 'grabbing'
   }
@@ -297,8 +300,12 @@ function Rig({ textures, narrow, flipped, reset, intro, active, onFlip, onReady,
     const state = grab.current
     if (!state || state.id !== event.pointerId) return
     if (!event.ray.intersectPlane(state.plane, tools.target)) return
-    if (state.down.distanceTo(new Vector2(event.clientX, event.clientY)) > 5) state.moved = true
+    const dragX = event.clientX - state.down.x
+    const dragY = event.clientY - state.down.y
+    if (Math.hypot(dragX, dragY) > 5) state.moved = true
     if (!state.moved) return
+    const tiltDistance = badgeWidth * camera.zoom / 2
+    state.tilt = MathUtils.clamp(dragX / tiltDistance, -1, 1) * maxDragTilt
     const maxSide = Math.max(0.18, size.width / (camera.zoom * 2) - badgeWidth / 2 - 0.13)
     tools.target.add(state.offset)
     tools.target.x = MathUtils.clamp(tools.target.x, -Math.min(maxSide, total * 0.79), Math.min(maxSide, total * 0.79))
@@ -333,10 +340,12 @@ function Rig({ textures, narrow, flipped, reset, intro, active, onFlip, onReady,
     <RigidBody ref={badge} position={[0, -total - slotY, 0]} colliders={false}
       linearDamping={1.25} angularDamping={3.6} enabledRotations={[true, false, true]} additionalSolverIterations={9}>
       <CuboidCollider args={[badgeWidth / 2, badgeHeight / 2, depth / 2]} mass={1.3} sensor />
-      <group ref={turn}>
-        <mesh geometry={model.edge} position-z={-depth / 2}><meshStandardMaterial color="#c2beb4" roughness={0.87} /></mesh>
-        <mesh geometry={model.front} position-z={depth / 2 + 0.001}><meshBasicMaterial map={narrow ? textures.mobile : textures.front} toneMapped={false} /></mesh>
-        <mesh geometry={model.back} position-z={-depth / 2 - 0.001} rotation-y={Math.PI}><meshBasicMaterial map={textures.back} toneMapped={false} /></mesh>
+      <group ref={tilt}>
+        <group ref={turn}>
+          <mesh geometry={model.edge} position-z={-depth / 2}><meshStandardMaterial color="#c2beb4" roughness={0.87} /></mesh>
+          <mesh geometry={model.front} position-z={depth / 2 + 0.001}><meshBasicMaterial map={narrow ? textures.mobile : textures.front} toneMapped={false} /></mesh>
+          <mesh geometry={model.back} position-z={-depth / 2 - 0.001} rotation-y={Math.PI}><meshBasicMaterial map={textures.back} toneMapped={false} /></mesh>
+        </group>
       </group>
       <mesh onPointerDown={down} onPointerMove={move} onPointerUp={up}
         onDoubleClick={event => { if ((event.nativeEvent as PointerEvent).pointerType !== 'touch') onFlip() }}>
